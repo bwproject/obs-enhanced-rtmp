@@ -7,6 +7,10 @@
 #include <QDesktopServices>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QStringList>
+#include <functional>
 #include <QLabel>
 #include <QLineEdit>
 #include <QNetworkAccessManager>
@@ -62,13 +66,16 @@ public:
 
         auto *actions = new QHBoxLayout;
         auto *refresh = new QPushButton("Обновить всё", this);
+        auto *addDestination = new QPushButton("Добавить платформу", this);
         actions->addWidget(refresh);
+        actions->addWidget(addDestination);
         actions->addStretch();
         root->addLayout(actions);
 
         connect->setObjectName("connectRestreamer");
         QObject::connect(connect, &QPushButton::clicked, this, [this] { refreshAll(); });
         QObject::connect(refresh, &QPushButton::clicked, this, [this] { refreshAll(); });
+        QObject::connect(addDestination, &QPushButton::clicked, this, [this] { createDestination(); });
         QObject::connect(open, &QPushButton::clicked, this, [this] {
             QDesktopServices::openUrl(QUrl(normalizedBase()));
         });
@@ -201,8 +208,19 @@ private:
                     destinations_->setItem(row, 2, new QTableWidgetItem(stateById.value(id, "stopped").toString()));
                     auto *cell = new QWidget(destinations_);
                     auto *layout = new QHBoxLayout(cell); layout->setContentsMargins(2, 2, 2, 2);
+                    auto *start = new QPushButton("Запустить", cell);
                     auto *stop = new QPushButton("Остановить", cell);
+                    layout->addWidget(start);
                     layout->addWidget(stop);
+                    QObject::connect(start, &QPushButton::clicked, this, [this, id] {
+                        if (channels_->rowCount() == 0) {
+                            QMessageBox::warning(this, "Нет входящего потока", "Сначала запустите публикацию в OBS на Restreamer.");
+                            return;
+                        }
+                        const QString source = channels_->item(0, 0)->text();
+                        post("/api/v3/destinations/" + id + "/start", QJsonObject{{"source_path", source}},
+                             [this](int s, QString e) { showAction("Запуск выхода", s, e); refreshDestinations(); });
+                    });
                     QObject::connect(stop, &QPushButton::clicked, this, [this, id] {
                         post("/api/v3/destinations/" + id + "/stop", {}, [this](int s, QString e) { showAction("Остановка выхода", s, e); refreshDestinations(); });
                     });
@@ -211,6 +229,21 @@ private:
                 if (statusCode != 200) showError("Статусы платформ", statusCode, statusError);
             });
         });
+    }
+
+    void createDestination() {
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, "Новая платформа", "Название:", QLineEdit::Normal, {}, &ok);
+        if (!ok || name.trimmed().isEmpty()) return;
+        const QStringList providers = {"twitch", "youtube", "rtmp", "rtmps"};
+        const QString provider = QInputDialog::getItem(this, "Новая платформа", "Провайдер:", providers, 0, false, &ok);
+        if (!ok) return;
+        const QString url = QInputDialog::getText(this, "Новая платформа", "RTMP URL (без ключа):", QLineEdit::Normal, {}, &ok);
+        if (!ok || url.trimmed().isEmpty()) return;
+        const QString key = QInputDialog::getText(this, "Новая платформа", "Stream key:", QLineEdit::Password, {}, &ok);
+        if (!ok || key.isEmpty()) return;
+        post("/api/v3/destinations", QJsonObject{{"name", name.trimmed()}, {"provider", provider}, {"url", url.trimmed()}, {"stream_key", key}, {"track_mode", "single"}},
+             [this](int code, QString error) { showAction("Создание платформы", code, error); refreshDestinations(); });
     }
 
     void showError(const QString &what, int code, const QString &error) {
