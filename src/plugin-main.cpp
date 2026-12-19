@@ -10,6 +10,8 @@
 
 #include <obs-module.h>
 
+#include "restreamer-dock.hpp"
+
 #include <string>
 
 #ifndef PLUGIN_VERSION
@@ -155,6 +157,10 @@ bool obs_module_load(void)
 
     obs_register_service(&info);
 
+#ifdef PROJECTBW_DOCK_ENABLED
+    projectbw_register_dock();
+#endif
+
     blog(LOG_INFO, "ProjectBW Restreamer Enhanced RTMP service registered (version %s). "
                    "The Restreamer configuration API must be available to start multitrack output.",
             PLUGIN_VERSION);
@@ -163,5 +169,8 @@ bool obs_module_load(void)
 
 void obs_module_unload(void)
 {
+#ifdef PROJECTBW_DOCK_ENABLED
+    projectbw_unregister_dock();
+#endif
     blog(LOG_INFO, "ProjectBW Restreamer Enhanced RTMP service unloaded");
 }
